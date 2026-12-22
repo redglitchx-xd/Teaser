@@ -57,13 +57,18 @@ jobs:
       - name: Check out the exact project and render scripts
         uses: actions/checkout@v4
 
+      - name: Set up Blender-compatible Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Install Blender Python 4.5 LTS and FFmpeg
         shell: bash
         run: |
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y ffmpeg libxrender1 libxfixes3 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-egl1
-          python3 -m venv "$RUNNER_TEMP/venv"
+          python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
           "$RUNNER_TEMP/venv/bin/python" -m pip install 'bpy==4.5.18' 'imageio-ffmpeg' 'Pillow'
           "$RUNNER_TEMP/venv/bin/python" -c 'import bpy; print("Blender Python", bpy.app.version_string)'
