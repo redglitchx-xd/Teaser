@@ -1,0 +1,10 @@
+start_s,end_s,source,purpose,gain,fade,pan
+0.00,20.00,original synthesis (filtered air + 55/82.41 Hz tones),quiet opening / ordinary world,low; -37 dBFS nominal; master +23.1 dB (peak target -3.1 dBFS),3.5 s in / 3.0 s out,stereo centre
+12.75,13.25,step/grass1.ogg,synchronized Steve grass footstep,0.48 linear; short transient; master +23.1 dB (peak target -3.1 dBFS),12 ms edges,alternating slight L/R
+13.45,13.93,step/grass3.ogg,synchronized Steve grass footstep,0.48 linear; short transient; master +23.1 dB (peak target -3.1 dBFS),12 ms edges,alternating slight L/R
+14.15,14.71,step/grass5.ogg,synchronized Steve grass footstep,0.48 linear; short transient; master +23.1 dB (peak target -3.1 dBFS),12 ms edges,alternating slight L/R
+14.85,15.46,step/grass2.ogg,synchronized Steve grass footstep,0.48 linear; short transient; master +23.1 dB (peak target -3.1 dBFS),12 ms edges,alternating slight L/R
+15.55,16.08,step/grass4.ogg,synchronized Steve grass footstep,0.48 linear; short transient; master +23.1 dB (peak target -3.1 dBFS),12 ms edges,alternating slight L/R
+19.00,38.00,original synthesis (49/73.42/110 Hz tones),restrained tension under the distant presence,low; -38 dBFS nominal; master +23.1 dB (peak target -3.1 dBFS),2.0 s in / 3.5 s out,stereo centre
+39.00,51.00,original synthesis (41.2/61.74/82.41 Hz tones),late-shore escalation,low; -38 dBFS nominal; master +23.1 dB (peak target -3.1 dBFS),2.0 s in / 2.2 s out,stereo centre
+50.50,53.20,original synthesis (55/82.41/110/164.81 Hz),quiet title-card harmonic breath; no impact or jump-scare,restrained; -30 dBFS nominal; master +23.1 dB (peak target -3.1 dBFS),0.25 s in / 2.0 s out,stereo centre

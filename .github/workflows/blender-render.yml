@@ -1,0 +1,162 @@
+name: Blender native 2K60 render
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blender-render-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  render-batch:
+    name: Render frames ${{ matrix.start }}–${{ matrix.end }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { start: 1, end: 120, name: "0001_0120" }
+          - { start: 121, end: 240, name: "0121_0240" }
+          - { start: 241, end: 360, name: "0241_0360" }
+          - { start: 361, end: 480, name: "0361_0480" }
+          - { start: 481, end: 600, name: "0481_0600" }
+          - { start: 601, end: 720, name: "0601_0720" }
+          - { start: 721, end: 840, name: "0721_0840" }
+          - { start: 841, end: 960, name: "0841_0960" }
+          - { start: 961, end: 1080, name: "0961_1080" }
+          - { start: 1081, end: 1200, name: "1081_1200" }
+          - { start: 1201, end: 1320, name: "1201_1320" }
+          - { start: 1321, end: 1440, name: "1321_1440" }
+          - { start: 1441, end: 1560, name: "1441_1560" }
+          - { start: 1561, end: 1680, name: "1561_1680" }
+          - { start: 1681, end: 1800, name: "1681_1800" }
+          - { start: 1801, end: 1920, name: "1801_1920" }
+          - { start: 1921, end: 2040, name: "1921_2040" }
+          - { start: 2041, end: 2160, name: "2041_2160" }
+          - { start: 2161, end: 2280, name: "2161_2280" }
+          - { start: 2281, end: 2400, name: "2281_2400" }
+          - { start: 2401, end: 2520, name: "2401_2520" }
+          - { start: 2521, end: 2640, name: "2521_2640" }
+          - { start: 2641, end: 2760, name: "2641_2760" }
+          - { start: 2761, end: 2880, name: "2761_2880" }
+          - { start: 2881, end: 3000, name: "2881_3000" }
+          - { start: 3001, end: 3120, name: "3001_3120" }
+          - { start: 3121, end: 3240, name: "3121_3240" }
+          - { start: 3241, end: 3360, name: "3241_3360" }
+          - { start: 3361, end: 3480, name: "3361_3480" }
+    steps:
+      - name: Check out the exact project and render scripts
+        uses: actions/checkout@v4
+
+      - name: Install Blender Python 4.5 LTS and FFmpeg
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libxrender1 libxfixes3 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-egl1
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install 'bpy==4.5.18' 'imageio-ffmpeg' 'Pillow'
+          "$RUNNER_TEMP/venv/bin/python" -c 'import bpy; print("Blender Python", bpy.app.version_string)'
+          ffmpeg -version | head -1
+
+      - name: Restore this batch if a prior attempt already uploaded it
+        id: restore
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: render-batch-${{ matrix.name }}
+          path: ${{ runner.temp }}/resume/${{ matrix.name }}
+
+      - name: Prepare isolated batch workspace
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/render/${{ matrix.name }}/segments"
+          if [[ -f "$RUNNER_TEMP/resume/${{ matrix.name }}/part_${{ matrix.name }}.ts" ]]; then
+            cp "$RUNNER_TEMP/resume/${{ matrix.name }}/part_${{ matrix.name }}.ts" "$RUNNER_TEMP/render/${{ matrix.name }}/segments/"
+            echo "RESUMED_EXISTING_ARTIFACT ${{ matrix.name }}"
+          fi
+
+      - name: Render and encode this 120-frame shard
+        env:
+          PYTHON_BIN: ${{ runner.temp }}/venv/bin/python
+          FFMPEG: ffmpeg
+          FFPROBE: ffprobe
+          SAMPLES: 2
+          LD_LIBRARY_PATH: /usr/lib/x86_64-linux-gnu
+        run: |
+          bash production/render_batch.sh \
+            '${{ matrix.start }}' '${{ matrix.end }}' \
+            "$RUNNER_TEMP/render/${{ matrix.name }}"
+
+      - name: Preserve completed H.264 segment as a resumable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-batch-${{ matrix.name }}
+          path: ${{ runner.temp }}/render/${{ matrix.name }}/segments/part_${{ matrix.name }}.ts
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  encode-and-validate:
+    name: Assemble, encode audio, and validate MP4
+    needs: render-batch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out production tools and audio master
+        uses: actions/checkout@v4
+
+      - name: Download all completed render-batch artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: render-batch-*
+          path: ${{ runner.temp }}/all-segments
+          merge-multiple: true
+
+      - name: Install FFmpeg and validation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install 'imageio-ffmpeg' 'Pillow'
+
+      - name: Join segments, encode final MP4, and run full QA
+        shell: bash
+        env:
+          FFPROBE: /usr/bin/ffprobe
+          FFMPEG: /usr/bin/ffmpeg
+        run: |
+          set -euo pipefail
+          SEGMENTS="$RUNNER_TEMP/all-segments"
+          COUNT=$(find "$SEGMENTS" -maxdepth 1 -type f -name 'part_*.ts' | wc -l)
+          echo "FINALIZE_BEGIN segments=$COUNT expected=29"
+          [[ "$COUNT" -eq 29 ]] || { echo "Missing render segment(s)" >&2; ls -la "$SEGMENTS"; exit 1; }
+          LIST="$RUNNER_TEMP/segments.txt"
+          : > "$LIST"
+          for segment in "$SEGMENTS"/part_*.ts; do printf "file '%s'\n" "$segment" >> "$LIST"; done
+          mkdir -p deliverables
+          "$FFMPEG" -hide_banner -y -f concat -safe 0 -i "$LIST" -i deliverables/INTO_THE_UNKNOWN_AUDIO_MIX.wav \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 320k -ar 48000 -ac 2 \
+            -t 58 -movflags +faststart deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+          "$RUNNER_TEMP/venv/bin/python" production/validate_teaser.py deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+          "$RUNNER_TEMP/venv/bin/python" production/inspect_final.py deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4 "$RUNNER_TEMP/final_mp4_contact_sheet.jpg"
+          echo "FINALIZE_QA_PASS"
+
+      - name: Upload validated final MP4 and encoded-frame contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS
+          path: |
+            deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+            ${{ runner.temp }}/final_mp4_contact_sheet.jpg
+          if-no-files-found: error
+          retention-days: 30
