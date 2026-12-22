@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - production
+      - "arena/**" # Allows this session branch to exercise the pipeline before merge.
 
 permissions:
   contents: read
