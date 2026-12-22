@@ -16,6 +16,7 @@ p.add_argument("--end",type=int,default=3480)
 p.add_argument("--samples",type=int,default=None)
 p.add_argument("--width",type=int,default=2560)
 p.add_argument("--height",type=int,default=1440)
+p.add_argument("--frame-retries",type=int,default=3,help="Additional attempts per frame after a render error")
 a=p.parse_args(argv)
 a.project=a.project.resolve();a.frames=a.frames.resolve();a.frames.mkdir(parents=True,exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=str(a.project))
@@ -42,11 +43,30 @@ for frame in range(a.start,a.end+1):
             valid=False
     if valid:
         continue
-    s.frame_set(frame)
-    s.render.filepath=str((a.frames/f"frame_{frame:04d}").resolve())
-    bpy.ops.render.render(write_still=True)
-    if not path.exists() or path.stat().st_size<=1024:
-        raise RuntimeError(f"Render failed or produced an empty frame: {path}")
-    if frame%30==1 or frame==a.end:
+    last_error=None
+    for attempt in range(1,a.frame_retries+2):
+        try:
+            s.frame_set(frame)
+            s.render.filepath=str((a.frames/f"frame_{frame:04d}").resolve())
+            bpy.ops.render.render(write_still=True)
+            if not path.exists() or path.stat().st_size<=1024:
+                raise RuntimeError(f"Render failed or produced an empty frame: {path}")
+            from PIL import Image
+            with Image.open(path) as im:
+                if im.size!=(a.width,a.height):
+                    raise RuntimeError(f"Wrong image dimensions for {path}: {im.size}")
+                im.verify()
+            last_error=None
+            if attempt>1:
+                print(f"FRAME_RECOVERED {frame}/{a.end} attempt={attempt}",flush=True)
+            break
+        except Exception as exc:
+            last_error=exc
+            try: path.unlink(missing_ok=True)
+            except OSError: pass
+            print(f"FRAME_RETRY {frame}/{a.end} attempt={attempt}/{a.frame_retries+1} error={exc!r}",flush=True)
+    if last_error is not None:
+        raise RuntimeError(f"Frame {frame} failed after {a.frame_retries+1} attempts") from last_error
+    if frame%10==1 or frame==a.end:
         print(f"FRAME_OK {frame}/{a.end} {path.stat().st_size} bytes",flush=True)
 print(f"RENDER_COMPLETE frames={a.end-a.start+1} range={a.start}-{a.end} output={a.frames}",flush=True)

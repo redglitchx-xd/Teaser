@@ -76,6 +76,7 @@ jobs:
 
       - name: Restore this batch if a prior attempt already uploaded it
         id: restore
+        if: ${{ github.run_attempt > 1 }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -110,6 +111,16 @@ jobs:
           path: ${{ runner.temp }}/render/${{ matrix.name }}/segments/part_${{ matrix.name }}.ts
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
+
+      - name: Preserve batch logs, including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-logs-${{ matrix.name }}
+          path: ${{ runner.temp }}/render/${{ matrix.name }}/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
           overwrite: true
 
   encode-and-validate:
