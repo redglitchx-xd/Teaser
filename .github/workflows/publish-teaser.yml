@@ -2,6 +2,12 @@ name: Publish validated teaser release
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/8d0717b3-teaser
+    paths:
+      - deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+      - .github/workflows/publish-teaser.yml
 
 permissions:
   contents: write
