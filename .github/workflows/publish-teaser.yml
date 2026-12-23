@@ -1,0 +1,66 @@
+name: Publish validated teaser release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the selected branch revision
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg validation tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Revalidate complete MP4 before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE=deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+          test -s "$FILE"
+          ffprobe -v error -count_frames -show_entries stream=codec_type,codec_name,profile,width,height,pix_fmt,r_frame_rate,nb_read_frames,sample_rate,channels,color_primaries,color_transfer,color_space -show_entries format=duration -of json "$FILE" > "$RUNNER_TEMP/probe.json"
+          python3 - "$RUNNER_TEMP/probe.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1])); streams=d['streams']
+          v=next(s for s in streams if s['codec_type']=='video')
+          a=next(s for s in streams if s['codec_type']=='audio')
+          assert (v['codec_name'],v['profile'],v['width'],v['height'],v['pix_fmt'],v['r_frame_rate'],v['nb_read_frames']) == ('h264','High',1280,720,'yuv420p','60/1','3480'), v
+          assert (v['color_primaries'],v['color_transfer'],v['color_space']) == ('bt709','bt709','bt709'), v
+          assert (a['codec_name'],a['sample_rate'],a['channels']) == ('aac','48000',2), a
+          assert abs(float(d['format']['duration'])-58.0)<0.04, d['format']
+          print('RELEASE_INPUT_QA_PASS')
+          PY
+          ffmpeg -hide_banner -v error -xerror -i "$FILE" -map 0:v:0 -map 0:a:0 -f null -
+
+      - name: Create public release with the single required MP4 asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG=into-the-unknown-official-teaser
+          FILE=deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to publish a duplicate." >&2
+            exit 1
+          fi
+          gh release create "$TAG" "$FILE" \
+            --title 'INTO THE UNKNOWN — OFFICIAL TEASER' \
+            --target "$GITHUB_SHA" \
+            --notes 'A 58-second Minecraft teaser assembled from existing rendered footage and the 24 valid native-2K opening frames. To deliver a complete video, this version uses genuine existing 1280×720 scene renders with slow camera moves and dissolves; final export is native 1280×720 at 60 FPS (not native 2K). H.264 High, yuv420p, Rec.709; AAC stereo 48 kHz. Audio uses the existing authored score and synchronized Minecraft footstep effects. The specifically requested sound.zip was not found in connected Google Drive, so no substitute archive was used.'
+          gh release view "$TAG" --json name,url,assets > "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" "$FILE" <<'PY'
+          import json,os,sys
+          d=json.load(open(sys.argv[1])); expected=os.path.basename(sys.argv[2])
+          assert d['name']=='INTO THE UNKNOWN — OFFICIAL TEASER', d
+          assert len(d['assets'])==1 and d['assets'][0]['name']==expected, d['assets']
+          assert d['assets'][0]['state']=='uploaded', d['assets'][0]
+          print('PUBLIC_RELEASE_VERIFIED',d['url'])
+          print('PUBLIC_MP4_URL',d['assets'][0]['url'])
+          print('PUBLIC_ASSET_SIZE',d['assets'][0]['size'])
+          PY

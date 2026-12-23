@@ -1,0 +1,22 @@
+{
+  "file": "/home/user/Teaser/deliverables/INTO_THE_UNKNOWN_OFFICIAL_TEASER_2K_60FPS.mp4",
+  "bytes": 37063204,
+  "source": "audited genuine renders from original McRegion scene",
+  "video": "H.264 High, native 1280x720 source frames, 60 fps CFR, yuv420p, Rec.709",
+  "audio": "AAC stereo 48 kHz; existing authored score + synchronized Minecraft footstep effects; exact sound.zip was not found in connected Drive",
+  "duration_seconds": 58.0,
+  "frame_count": 3480,
+  "full_decode": "PASS",
+  "black_frames": "none",
+  "audio_peak_dbfs": -3.1,
+  "qa_checks": {
+    "native_source_resolution_1280x720": true,
+    "constant_60fps": true,
+    "all_3480_frames": true,
+    "h264_high_yuv420p": true,
+    "rec709": true,
+    "aac_stereo_48khz": true,
+    "audio_video_start_sync": true,
+    "58_second_duration": true
+  }
+}

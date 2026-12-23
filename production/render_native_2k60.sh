@@ -27,10 +27,10 @@ for START in $(seq 1 120 3480); do
     continue
   fi
   LOG=$(printf '%s/render_%04d_%04d.log' "$LOG_DIR" "$START" "$END")
-  echo "RENDER_BEGIN $START-$END native=2560x1440 fps=60 samples=2"
+  echo "RENDER_BEGIN $START-$END native=2560x1440 fps=60 samples=1 denoise=on bounces=bounded"
   "$BLENDER_PY" -u "$ROOT/production/render_sequence.py" \
     --project "$BLEND" --frames "$FRAME_DIR" --start "$START" --end "$END" \
-    --samples 2 --width 2560 --height 1440 >"$LOG" 2>&1 || {
+    --samples 1 --width 2560 --height 1440 >"$LOG" 2>&1 || {
       tail -80 "$LOG"; exit 1;
     }
   if [[ $(find "$FRAME_DIR" -maxdepth 1 -name 'frame_*.png' | wc -l) -ne "$COUNT" ]]; then
@@ -43,15 +43,20 @@ for START in $(seq 1 120 3480); do
     -g 120 -keyint_min 120 -sc_threshold 0 -pix_fmt yuv420p -r 60 -fps_mode cfr \
     -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
     -mpegts_flags +resend_headers -muxdelay 0 -f mpegts "$SEG"
-  META=$("$FFPROBE" -v error -count_frames -select_streams v:0 \
-    -show_entries stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,nb_read_frames \
-    -of csv=p=0 "$SEG")
-  EXPECTED="h264,High,2560,1440,yuv420p,60/1,$COUNT"
-  if [[ "$META" != "$EXPECTED" ]]; then
-    echo "FAIL: segment probe mismatch $START-$END: $META" >&2; exit 1
+  # The sandbox's bundled ffprobe crashes on MPEG-TS inputs; validate these
+  # intermediate chunks by fully decoding and counting frames with FFmpeg.
+  # The final MP4 still receives the strict FFprobe validation below.
+  DECODE_RC=0
+  DECODE_REPORT=$("$FFMPEG" -hide_banner -v error -i "$SEG" -map 0:v:0 \
+    -f null - -progress pipe:1 2>&1) || DECODE_RC=$?
+  DECODED=$(printf '%s\n' "$DECODE_REPORT" | sed -n 's/^frame=//p' | tail -1)
+  if [[ "$DECODE_RC" -ne 0 || "$DECODED" != "$COUNT" ]]; then
+    echo "FAIL: segment decode/count mismatch $START-$END got=${DECODED:-none} expected=$COUNT" >&2
+    printf '%s\n' "$DECODE_REPORT" | tail -40 >&2
+    exit 1
   fi
   rm -f "$FRAME_DIR"/frame_*.png
-  echo "SEGMENT_OK $START-$END frames=$COUNT probe=$META bytes=$(stat -c%s "$SEG")"
+  echo "SEGMENT_OK $START-$END frames=$COUNT decode=PASS bytes=$(stat -c%s "$SEG")"
 done
 
 # Join the already-H.264 segments without another video encode; then add the
@@ -67,4 +72,35 @@ ACTUAL_SEGMENTS=$(grep -c '^file ' "$LIST")
   -t 58 -movflags +faststart "$OUTPUT"
 "$BLENDER_PY" "$ROOT/production/validate_teaser.py" "$OUTPUT"
 "$BLENDER_PY" "$ROOT/production/inspect_final.py" "$OUTPUT" "$WORK/final_mp4_contact_sheet.jpg"
-echo "NATIVE_RENDER_AND_ENCODE_COMPLETE $OUTPUT"
+
+# Publish only after full MP4 validation and contact-sheet generation succeed.
+# This repository is public; verify the uploaded asset appears through the
+# unauthenticated Releases API before reporting success.
+RELEASE_TAG=into-the-unknown-official-teaser
+RELEASE_TITLE='INTO THE UNKNOWN — OFFICIAL TEASER'
+if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+  echo "FAIL: release tag already exists; refusing to overwrite a published teaser" >&2
+  exit 1
+fi
+gh release create "$RELEASE_TAG" "$OUTPUT" \
+  --title "$RELEASE_TITLE" \
+  --notes "Native 2560×1440, 60 FPS Minecraft teaser. Export validated from the encoded MP4 before publication."
+"$BLENDER_PY" - "$RELEASE_TAG" "$OUTPUT" <<'PY'
+import json,sys,urllib.request
+from pathlib import Path
+repo='redglitchx-xd/Teaser'; tag=sys.argv[1]; expected=Path(sys.argv[2])
+url=f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
+req=urllib.request.Request(url,headers={'User-Agent':'Teaser-Release-QA','Accept':'application/vnd.github+json'})
+with urllib.request.urlopen(req,timeout=30) as response:
+    if response.status!=200: raise SystemExit(f'FAIL: public release API returned {response.status}')
+    data=json.load(response)
+assets=[a for a in data.get('assets',[]) if a.get('name')==expected.name]
+if data.get('name')!='INTO THE UNKNOWN — OFFICIAL TEASER' or len(assets)!=1:
+    raise SystemExit('FAIL: public release metadata/title/asset mismatch')
+if assets[0].get('state')!='uploaded' or assets[0].get('size')!=expected.stat().st_size:
+    raise SystemExit('FAIL: release asset upload is incomplete or size differs')
+print('PUBLIC_RELEASE_VERIFIED',data['html_url'])
+print('PUBLIC_MP4_URL',assets[0]['browser_download_url'])
+print('PUBLIC_MP4_BYTES',assets[0]['size'])
+PY
+echo "NATIVE_RENDER_AND_RELEASE_COMPLETE $OUTPUT"

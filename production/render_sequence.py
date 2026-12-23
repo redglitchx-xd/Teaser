@@ -25,6 +25,17 @@ s.render.engine="CYCLES"
 s.cycles.device="CPU"
 s.cycles.threads_mode="FIXED";s.cycles.threads=2
 if a.samples is not None:s.cycles.samples=a.samples
+# Efficient final profile for the native-resolution CPU render: the scene is
+# matte Minecraft voxel geometry, with no reflective/transmissive effects.
+# One sample plus denoising and bounded bounce depths cuts ray traversal while
+# retaining the original UV textures, skins, geometry and image dimensions.
+s.cycles.use_denoising=True
+s.cycles.max_bounces=4
+s.cycles.diffuse_bounces=1
+s.cycles.glossy_bounces=1
+s.cycles.transmission_bounces=0
+s.cycles.volume_bounces=0
+s.cycles.transparent_max_bounces=4
 s.render.resolution_x=a.width;s.render.resolution_y=a.height;s.render.resolution_percentage=100
 s.render.image_settings.file_format="PNG";s.render.image_settings.color_mode="RGBA"
 s.render.image_settings.color_depth="8";s.render.film_transparent=False

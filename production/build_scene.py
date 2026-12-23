@@ -681,6 +681,12 @@ def setup_scene(args):
     scene.cycles.threads=2
     scene.cycles.samples=args.samples
     scene.cycles.use_denoising=True
+    scene.cycles.max_bounces=4
+    scene.cycles.diffuse_bounces=1
+    scene.cycles.glossy_bounces=1
+    scene.cycles.transmission_bounces=0
+    scene.cycles.volume_bounces=0
+    scene.cycles.transparent_max_bounces=4
     scene.render.resolution_x=2560
     scene.render.resolution_y=1440
     scene.render.resolution_percentage=100
@@ -847,7 +853,7 @@ def main():
     parser.add_argument("--output",type=Path,default=ROOT/"production/build/INTO_THE_UNKNOWN.blend")
     parser.add_argument("--render-dir",type=Path,default=ROOT/"production/build/frames")
     parser.add_argument("--cache-dir",type=Path,default=ROOT/"production/build/cache")
-    parser.add_argument("--samples",type=int,default=4)
+    parser.add_argument("--samples",type=int,default=1)
     args=parser.parse_args()
     args=argparse.Namespace(**{k:(v.resolve() if isinstance(v,Path) else v) for k,v in vars(args).items()})
     setup_scene(args)
